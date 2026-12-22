@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import type {
   API,
   Characteristic,
@@ -55,10 +57,12 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
     }
 
     this.api.on('didFinishLaunching', () => {
-      this.setupAccessory();
-      this.resolvePushSecret();
-      this.startPolling();
-      this.startPushServer();
+      // Each step is guarded on its own so one failure cannot stop the others,
+      // and nothing here can throw into Homebridge.
+      this.guard('set up the Vestaboard accessory', () => this.setupAccessory());
+      this.guard('resolve the push secret', () => this.resolvePushSecret());
+      this.guard('start polling', () => this.startPolling());
+      this.guard('start the push server', () => this.startPushServer());
     });
 
     this.api.on('shutdown', () => {
@@ -72,6 +76,15 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
   /** Restore accessories cached by Homebridge across restarts. */
   configureAccessory(accessory: PlatformAccessory): void {
     this.cachedAccessories.push(accessory);
+  }
+
+  /** Run one startup step, logging rather than throwing if it fails. */
+  private guard(step: string, fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      this.log.error(`Failed to ${step}: ${(e as Error).message}`);
+    }
   }
 
   private setupAccessory(): void {
@@ -125,8 +138,16 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
   }
 
   private startPushServer(): void {
-    const port = Number(this.config.pushPort) || 0;
-    if (!port) {
+    if (!this.config.pushPort) {
+      return;
+    }
+    const port = Number(this.config.pushPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      this.log.error(`"pushPort" must be a whole number from 1 to 65535 (got ${String(this.config.pushPort)}); push updates are disabled and polling continues.`);
+      return;
+    }
+    if (this.bridgePorts().has(port)) {
+      this.log.error(`"pushPort" ${port} is already used by Homebridge (a bridge or child bridge port); choose another. Push updates are disabled and polling continues.`);
       return;
     }
     this.pushServer = new PushServer(
@@ -136,5 +157,35 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
       (characteristic, value) => this.vestaboard?.updateMode(characteristic, value),
     );
     this.pushServer.start();
+  }
+
+  /**
+   * Ports Homebridge itself listens on: the main bridge and every child bridge
+   * in config.json (`bridge.port`, and `_bridge.port` on each platform or
+   * accessory entry, including this one). Unreadable config yields an empty set.
+   */
+  private bridgePorts(): Set<number> {
+    const ports = new Set<number>();
+    const add = (value: unknown) => {
+      const port = Number(value);
+      if (Number.isInteger(port)) {
+        ports.add(port);
+      }
+    };
+    add((this.config as { _bridge?: { port?: unknown } })._bridge?.port);
+    try {
+      const file = JSON.parse(readFileSync(this.api.user.configPath(), 'utf8')) as {
+        bridge?: { port?: unknown };
+        platforms?: { _bridge?: { port?: unknown } }[];
+        accessories?: { _bridge?: { port?: unknown } }[];
+      };
+      add(file.bridge?.port);
+      for (const entry of [...(file.platforms ?? []), ...(file.accessories ?? [])]) {
+        add(entry?._bridge?.port);
+      }
+    } catch (e) {
+      this.log.debug(`Could not read Homebridge config to check bridge ports: ${(e as Error).message}`);
+    }
+    return ports;
   }
 }
