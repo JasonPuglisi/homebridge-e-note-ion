@@ -13,7 +13,7 @@ instant push from e-note-ion's `[homebridge]` notifier.
 
 ## Requirements
 
-- Homebridge v1.8+ or v2.0+, Node 20+.
+- Homebridge 1.8 or later, or 2.x, on Node.js 22, 24 or 26.
 - e-note-ion **v1.22.0+** with the webhook listener enabled, reachable from the
   Homebridge host.
 - The auto-generated `scheduler` and `state` webhook credentials (check the

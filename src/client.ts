@@ -13,7 +13,7 @@ export interface ModeState {
  *  - setAction() → POST /webhook/scheduler  (scheduler credential)
  *  - getModes()  → GET  /state              (state credential)
  *
- * Uses the global fetch (Node 20+). All requests are bounded by a timeout so a
+ * Uses the global fetch. All requests are bounded by a timeout so a
  * slow/unreachable board can never stall the platform.
  */
 export class ENotEionClient {
