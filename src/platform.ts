@@ -86,9 +86,12 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
   }
 
   private async refresh(): Promise<void> {
+    // Snapshot before the request: a toggle or push that lands while it is in
+    // flight makes this reply older than the cached state, so it is dropped.
+    const revision = this.vestaboard?.stateRevision;
     try {
       const modes = await this.client.getModes();
-      if (modes && this.vestaboard) {
+      if (modes && this.vestaboard && this.vestaboard.stateRevision === revision) {
         this.vestaboard.updateMode('quiet', modes.quiet);
         this.vestaboard.updateMode('public', modes.public);
       }

@@ -13,6 +13,8 @@ export class VestaboardAccessory {
   private readonly quietService: Service;
   private readonly publicService: Service;
   private readonly states: Record<ModeCharacteristic, boolean> = { quiet: false, public: false };
+  private revision = 0;
+  private queue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly platform: ENotEionPlatform,
@@ -49,12 +51,31 @@ export class VestaboardAccessory {
     return service;
   }
 
+  /**
+   * Counter bumped by every toggle and push. The platform snapshots it before a
+   * poll and drops the reply if it changed, so a stale /state reply can't undo
+   * a newer change.
+   */
+  get stateRevision(): number {
+    return this.revision;
+  }
+
   private async setMode(mode: ModeCharacteristic, value: CharacteristicValue): Promise<void> {
     const on = value as boolean;
     const action = actionFor(mode, on);
+    this.revision++;
+    // Toggles go out one at a time, so a quick on-then-off can't reach the scheduler out of order.
+    const sent = this.queue.then(async () => {
+      try {
+        await this.platform.client.setAction(action);
+        this.states[mode] = on;
+      } finally {
+        this.revision++;
+      }
+    });
+    this.queue = sent.catch(() => undefined);
     try {
-      await this.platform.client.setAction(action);
-      this.states[mode] = on;
+      await sent;
     } catch (e) {
       this.platform.log.error(`Failed to set ${mode}=${on}: ${(e as Error).message}`);
       throw new this.platform.api.hap.HapStatusError(
@@ -65,6 +86,7 @@ export class VestaboardAccessory {
 
   /** Reflect an externally-driven state change (poll or push). */
   updateMode(mode: ModeCharacteristic, value: boolean): void {
+    this.revision++;
     if (this.states[mode] === value) {
       return;
     }
