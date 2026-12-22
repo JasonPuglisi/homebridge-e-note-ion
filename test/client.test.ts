@@ -47,6 +47,34 @@ describe('ENotEionClient', () => {
     assert.equal(header, 'STATE');
   });
 
+  // Copied from what e-note-ion's _build_state_payload() returns, so a change to
+  // either side shows up here.
+  it('getModes reads a full /state response', async () => {
+    const states = [
+      {
+        modes: { quiet: false, public: true },
+        source: 'board',
+        grid: [[8, 0, 0]],
+        rendered: 'H  ',
+        timestamp: '2026-06-14T09:30:00-07:00',
+      },
+      { modes: { quiet: true, public: false }, source: 'empty', grid: null, rendered: null, timestamp: null },
+      {
+        modes: { quiet: true, public: true },
+        source: 'empty',
+        grid: null,
+        rendered: null,
+        timestamp: null,
+        refresh_error: true,
+      },
+    ];
+    const client = new ENotEionClient('http://board:8080', 's', 'st', log);
+    for (const state of states) {
+      globalThis.fetch = (async () => Response.json(state)) as unknown as typeof fetch;
+      assert.deepEqual(await client.getModes(), state.modes);
+    }
+  });
+
   it('getModes tolerates a non-JSON body (returns null)', async () => {
     globalThis.fetch = (async () => new Response('nope', { status: 200 })) as unknown as typeof fetch;
     const client = new ENotEionClient('http://board:8080', 's', 'st', log);
