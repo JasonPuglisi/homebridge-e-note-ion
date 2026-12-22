@@ -23,6 +23,8 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
   public readonly Characteristic: typeof Characteristic;
   public readonly client: ENotEionClient;
+  /** False when no `baseUrl` is set; remembered switches then fail instead of appearing to work. */
+  public readonly configured: boolean;
 
   private readonly cachedAccessories: PlatformAccessory[] = [];
   private vestaboard?: VestaboardAccessory;
@@ -39,6 +41,7 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
     this.Characteristic = api.hap.Characteristic;
 
     const baseUrl = String(config.baseUrl || '').replace(/\/+$/, '');
+    this.configured = baseUrl !== '';
     this.client = new ENotEionClient(
       baseUrl,
       String(config.schedulerSecret || ''),
@@ -48,8 +51,9 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
 
     // Stay inert until configured: with no baseUrl the platform registers
     // nothing and does no work, so installing it without configuration cannot
-    // affect Homebridge.
-    if (!baseUrl) {
+    // affect Homebridge. Accessories cached from an earlier configuration are
+    // kept (see configureAccessory) but their switches fail.
+    if (!this.configured) {
       this.log.error('No "baseUrl" configured — add the e-note-ion webhook URL to the plugin config; the platform will not start until then.');
       return;
     }
@@ -72,10 +76,20 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
   /** Restore accessories cached by Homebridge across restarts. */
   configureAccessory(accessory: PlatformAccessory): void {
     this.cachedAccessories.push(accessory);
+    // Unconfigured: nothing else will wire this accessory up, so bind its
+    // switches to error-returning handlers. The accessory itself is kept, so
+    // its room and automations survive until the config is fixed.
+    if (!this.configured && accessory.UUID === this.vestaboardUuid()) {
+      this.vestaboard = new VestaboardAccessory(this, accessory);
+    }
+  }
+
+  private vestaboardUuid(): string {
+    return this.api.hap.uuid.generate(`${PLUGIN_NAME}:vestaboard`);
   }
 
   private setupAccessory(): void {
-    const uuid = this.api.hap.uuid.generate(`${PLUGIN_NAME}:vestaboard`);
+    const uuid = this.vestaboardUuid();
     let accessory = this.cachedAccessories.find((a) => a.UUID === uuid);
     if (!accessory) {
       accessory = new this.api.platformAccessory('Vestaboard', uuid);

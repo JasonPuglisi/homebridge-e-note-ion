@@ -31,13 +31,28 @@ export class VestaboardAccessory {
 
     this.quietService
       .getCharacteristic(Characteristic.On)
-      .onGet(() => this.states.quiet)
+      .onGet(() => this.getMode('quiet'))
       .onSet((value) => this.setMode('quiet', value));
 
     this.publicService
       .getCharacteristic(Characteristic.On)
-      .onGet(() => this.states.public)
+      .onGet(() => this.getMode('public'))
       .onSet((value) => this.setMode('public', value));
+  }
+
+  /** Error for a switch used while no baseUrl is configured; the accessory is kept. */
+  private notConfigured(action: string): Error {
+    this.platform.log.error(`Cannot ${action}: no "baseUrl" is configured for the e-note-ion plugin`);
+    return new this.platform.api.hap.HapStatusError(
+      this.platform.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+    );
+  }
+
+  private getMode(mode: ModeCharacteristic): boolean {
+    if (!this.platform.configured) {
+      throw this.notConfigured(`read ${mode}`);
+    }
+    return this.states[mode];
   }
 
   private getSwitch(subtype: ModeCharacteristic, name: string): Service {
@@ -50,6 +65,9 @@ export class VestaboardAccessory {
   }
 
   private async setMode(mode: ModeCharacteristic, value: CharacteristicValue): Promise<void> {
+    if (!this.platform.configured) {
+      throw this.notConfigured(`set ${mode}`);
+    }
     const on = value as boolean;
     const action = actionFor(mode, on);
     try {
