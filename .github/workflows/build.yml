@@ -30,3 +30,13 @@ jobs:
         run: |
           npm install --no-save --no-package-lock homebridge@^1.8.0
           npx tsc --noEmit
+
+  # The one check the main ruleset requires, so changing the Node versions above
+  # doesn't mean changing the ruleset.
+  ci:
+    name: All checks
+    if: always()
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.build.result }}" = success

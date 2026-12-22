@@ -29,6 +29,8 @@ npm test
 CI also typechecks against Homebridge 1, because the installed one is 2 and both are supported.
 
 - **`@types/node` stays on the lowest Node major in `engines`,** so newer APIs fail to compile. Raise them together.
+- **Dependabot's patch and minor updates merge themselves** once a month, and security fixes right away. New major
+  versions are taken by hand during maintenance.
 - **A plugin must never crash Homebridge,** which runs people's other accessories. Catch and log errors.
 - **Never log a secret,** except the generated push secret, which is shown once.
 - `PLATFORM_NAME` must match `pluginAlias` in `config.schema.json`, and new settings go in that schema and the README.
