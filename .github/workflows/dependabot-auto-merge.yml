@@ -19,7 +19,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       NUMBER: ${{ github.event.pull_request.number }}
-      NAMES: ${{ steps.meta.outputs.dependency-names }}
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
