@@ -42,10 +42,15 @@ export class VestaboardAccessory {
 
   private getSwitch(subtype: ModeCharacteristic, name: string): Service {
     const { Service, Characteristic } = this.platform;
-    const service =
-      this.accessory.getServiceById(Service.Switch, subtype) ||
-      this.accessory.addService(Service.Switch, name, subtype);
-    service.setCharacteristic(Characteristic.ConfiguredName, name);
+    const existing = this.accessory.getServiceById(Service.Switch, subtype);
+    const service = existing || this.accessory.addService(Service.Switch, name, subtype);
+    // ConfiguredName is not a standard switch characteristic, so register it before use.
+    service.addOptionalCharacteristic(Characteristic.ConfiguredName);
+    // Only name the switch when it is new or unnamed, so a rename in Home survives restarts.
+    const currentName = service.getCharacteristic(Characteristic.ConfiguredName).value;
+    if (!existing || !currentName) {
+      service.setCharacteristic(Characteristic.ConfiguredName, name);
+    }
     return service;
   }
 
