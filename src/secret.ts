@@ -61,7 +61,7 @@ export function persistHashToConfig(api: API, platformName: string, hash: string
     }
     block.pushSecret = hash;
     writeFileSync(path, `${JSON.stringify(config, null, 4)}\n`);
-  } catch (e) {
-    log.warn(`Could not persist the push secret to config.json (${(e as Error).message}); it will regenerate next restart.`);
+  } catch {
+    log.warn('Could not persist the push secret to config.json. It will regenerate next restart.');
   }
 }
