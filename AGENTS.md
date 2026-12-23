@@ -23,6 +23,7 @@ People update the plugin and the scheduler separately, so keep working with the 
 ```bash
 npm ci
 npm run build
+npm run lint
 npm test
 ```
 

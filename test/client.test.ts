@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { ENotEionClient } from '../src/client.js';
 
-// Minimal Logging stub — the client only takes it; tests don't assert on logs.
-const log = { info() {}, warn() {}, error() {}, debug() {}, success() {}, log() {} } as never;
-
 let originalFetch: typeof fetch;
 beforeEach(() => {
   originalFetch = globalThis.fetch;
@@ -22,7 +19,7 @@ describe('ENotEionClient', () => {
       return new Response('Discarded', { status: 200 }); // plain text, not JSON
     }) as unknown as typeof fetch;
 
-    const client = new ENotEionClient('http://board:8080', 'sched-secret', 'state-secret', log);
+    const client = new ENotEionClient('http://board:8080', 'sched-secret', 'state-secret');
     await client.setAction('quiet'); // must not throw on the plain-text body
 
     assert.ok(captured);
@@ -42,7 +39,7 @@ describe('ENotEionClient', () => {
       });
     }) as unknown as typeof fetch;
 
-    const client = new ENotEionClient('http://board:8080', 'sched-secret', 'STATE', log);
+    const client = new ENotEionClient('http://board:8080', 'sched-secret', 'STATE');
     assert.deepEqual(await client.getModes(), { quiet: true, public: false });
     assert.equal(header, 'STATE');
   });
@@ -68,7 +65,7 @@ describe('ENotEionClient', () => {
         refresh_error: true,
       },
     ];
-    const client = new ENotEionClient('http://board:8080', 's', 'st', log);
+    const client = new ENotEionClient('http://board:8080', 's', 'st');
     for (const state of states) {
       globalThis.fetch = (async () => Response.json(state)) as unknown as typeof fetch;
       assert.deepEqual(await client.getModes(), state.modes);
@@ -77,13 +74,13 @@ describe('ENotEionClient', () => {
 
   it('getModes tolerates a non-JSON body (returns null)', async () => {
     globalThis.fetch = (async () => new Response('nope', { status: 200 })) as unknown as typeof fetch;
-    const client = new ENotEionClient('http://board:8080', 's', 'st', log);
+    const client = new ENotEionClient('http://board:8080', 's', 'st');
     assert.equal(await client.getModes(), null);
   });
 
   it('throws on a non-OK status', async () => {
     globalThis.fetch = (async () => new Response('Unauthorized', { status: 401 })) as unknown as typeof fetch;
-    const client = new ENotEionClient('http://board:8080', 's', 'st', log);
+    const client = new ENotEionClient('http://board:8080', 's', 'st');
     await assert.rejects(() => client.setAction('wake'));
   });
 });

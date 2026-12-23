@@ -53,7 +53,7 @@ Use the Homebridge UI, or add a platform block to `config.json`:
 | `schedulerSecret` | yes | `scheduler` credential — used to toggle modes. |
 | `stateSecret` | yes | `state` credential — used to read current mode state. |
 | `pollInterval` | no | Seconds between `GET /state` polls (default 300, min 15). |
-| `pushPort` | no | Port for instant push from e-note-ion. Omit to poll only. |
+| `pushPort` | no | Port (1–65535) for instant push from e-note-ion. Omit to poll only. A port outside that range, or one Homebridge itself uses (a bridge or child bridge), is logged as an error and push is disabled while polling continues. |
 | `pushSecret` | no | Auto-generated if blank (see below). Or enter your own plaintext secret. |
 
 ### Push secret (auto-generated)

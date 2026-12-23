@@ -53,7 +53,12 @@ export class PushServer {
       });
     });
     this.server.on('error', (e) => this.log.error(`Push server error: ${e.message}`));
-    this.server.listen(this.port, () => this.log.info(`Push server listening on port ${this.port}`));
+    try {
+      this.server.listen(this.port, () => this.log.info(`Push server listening on port ${this.port}`));
+    } catch (e) {
+      // listen() throws synchronously for an invalid port; log instead of crashing Homebridge.
+      this.log.error(`Push server could not start: ${(e as Error).message}`);
+    }
   }
 
   stop(): void {

@@ -1,4 +1,9 @@
-import type { Logging } from 'homebridge';
+// Only messages constructed here may reach the log. Fetch errors can include header values.
+export class SchedulerError extends Error {}
+
+export function failureReason(error: unknown): string {
+  return error instanceof SchedulerError ? error.message : 'Could not reach the scheduler';
+}
 
 export type SchedulerAction = 'quiet' | 'wake' | 'public' | 'private';
 
@@ -21,7 +26,6 @@ export class ENotEionClient {
     private readonly baseUrl: string,
     private readonly schedulerSecret: string,
     private readonly stateSecret: string,
-    private readonly log: Logging,
     private readonly timeoutMs = 5000,
   ) {}
 
@@ -35,8 +39,8 @@ export class ENotEionClient {
     const text = await this.request('GET', '/state', this.stateSecret);
     try {
       const data = JSON.parse(text) as { modes?: { quiet?: unknown; public?: unknown } };
-      if (data && data.modes) {
-        return { quiet: Boolean(data.modes.quiet), public: Boolean(data.modes.public) };
+      if (typeof data?.modes?.quiet === 'boolean' && typeof data.modes.public === 'boolean') {
+        return { quiet: data.modes.quiet, public: data.modes.public };
       }
     } catch {
       // Ignore a malformed/non-JSON body — treat as "unknown state".
@@ -54,6 +58,9 @@ export class ENotEionClient {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const headers: Record<string, string> = {};
+      if (/[\r\n]/.test(secret)) {
+        throw new SchedulerError('The configured secret contains a line break');
+      }
       if (secret) {
         headers['X-Webhook-Secret'] = secret;
       }
@@ -67,9 +74,12 @@ export class ENotEionClient {
         signal: controller.signal,
       });
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        throw new SchedulerError(`HTTP ${res.status}`);
       }
       return await res.text();
+    } catch (error) {
+      if (controller.signal.aborted) throw new SchedulerError('Request timed out');
+      throw error;
     } finally {
       clearTimeout(timer);
     }
