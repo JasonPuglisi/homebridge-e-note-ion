@@ -1,8 +1,11 @@
-import { createServer, Server } from 'node:http';
+import { createServer, type IncomingMessage, Server, type ServerResponse } from 'node:http';
 
 import type { Logging } from 'homebridge';
 
 export type ModeCharacteristic = 'quiet' | 'public';
+
+/** Secret checks allowed at once, counting the one running. e-note-ion rarely sends more than two. */
+const MAX_CHECKS = 4;
 
 /**
  * Optional HTTP receiver for instant push updates from e-note-ion.
@@ -14,10 +17,12 @@ export type ModeCharacteristic = 'quiet' | 'public';
  */
 export class PushServer {
   private server?: Server;
+  private checks: Promise<unknown> = Promise.resolve();
+  private pendingChecks = 0;
 
   constructor(
     private readonly port: number,
-    private readonly verify: (provided: string) => boolean,
+    private readonly verify: (provided: string) => Promise<boolean>,
     private readonly log: Logging,
     private readonly onUpdate: (characteristic: ModeCharacteristic, value: boolean) => void,
   ) {}
@@ -29,26 +34,19 @@ export class PushServer {
         return;
       }
       const provided = req.headers['x-webhook-secret'];
-      if (!this.verify(typeof provided === 'string' ? provided : '')) {
+      if (typeof provided !== 'string' || !provided) {
         res.writeHead(401).end('Unauthorized');
         return;
       }
-      let body = '';
-      req.on('data', (chunk) => {
-        body += chunk;
-        if (body.length > 4096) {
-          req.destroy();
-        }
-      });
-      req.on('end', () => {
-        try {
-          const data = JSON.parse(body) as { characteristic?: unknown; value?: unknown };
-          if (data.characteristic === 'quiet' || data.characteristic === 'public') {
-            this.onUpdate(data.characteristic, Boolean(data.value));
-          }
-          res.writeHead(200).end('OK');
-        } catch {
-          res.writeHead(400).end('Bad Request');
+      if (this.pendingChecks >= MAX_CHECKS) {
+        res.writeHead(429).end('Too Many Requests');
+        return;
+      }
+      void this.checkSecret(provided).then((ok) => {
+        if (ok) {
+          this.receive(req, res);
+        } else {
+          res.writeHead(401).end('Unauthorized');
         }
       });
     });
@@ -59,6 +57,39 @@ export class PushServer {
       // listen() throws synchronously for an invalid port; log instead of crashing Homebridge.
       this.log.error(`Push server could not start: ${(e as Error).message}`);
     }
+  }
+
+  /** Check secrets one at a time, so updates are applied in the order they arrived. */
+  private checkSecret(provided: string): Promise<boolean> {
+    this.pendingChecks++;
+    const check = this.checks
+      .then(() => this.verify(provided))
+      .catch(() => false)
+      .finally(() => this.pendingChecks--);
+    this.checks = check;
+    return check;
+  }
+
+  /** Read an authenticated request and apply its update. */
+  private receive(req: IncomingMessage, res: ServerResponse): void {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 4096) {
+        req.destroy();
+      }
+    });
+    req.on('end', () => {
+      try {
+        const data = JSON.parse(body) as { characteristic?: unknown; value?: unknown };
+        if (data.characteristic === 'quiet' || data.characteristic === 'public') {
+          this.onUpdate(data.characteristic, Boolean(data.value));
+        }
+        res.writeHead(200).end('OK');
+      } catch {
+        res.writeHead(400).end('Bad Request');
+      }
+    });
   }
 
   stop(): void {
