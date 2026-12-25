@@ -1,11 +1,13 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, type TestContext } from 'node:test';
 
 import { ENotEionPlatform } from '../src/platform.js';
+import { isHash } from '../src/secret.js';
 import { PLUGIN_NAME } from '../src/settings.js';
 
 const messages: string[] = [];
@@ -286,4 +288,84 @@ it('serializes rapid toggles and continues after an error', async () => {
   await second;
   assert.deepEqual(actions, ['quiet', 'wake']);
   assert.equal(quiet.get!(), false);
+});
+
+describe('saving a generated push secret', () => {
+  const pushPort = 51999;
+  const original = `${JSON.stringify({ bridge: { port: 51826 }, platforms: [{ platform: 'Other' }, { platform: 'ENotEion' }] })}\n`;
+
+  function writeConfig(t: TestContext) {
+    const dir = mkdtempSync(join(tmpdir(), 'config-test-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, 'config.json');
+    writeFileSync(path, original);
+    return { dir, path };
+  }
+
+  /** Make one fs function fail, for the plugin's imports too. */
+  function failing(t: TestContext, name: 'fsyncSync' | 'renameSync') {
+    const mock = t.mock.method(fs, name, () => {
+      throw new Error(`${name} failed`);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    });
+  }
+
+  function assertSaved(path: string) {
+    const config = JSON.parse(readFileSync(path, 'utf8'));
+    assert.ok(isHash(config.platforms[1].pushSecret));
+    delete config.platforms[1].pushSecret;
+    assert.deepEqual(config, JSON.parse(original));
+  }
+
+  it('leaves the config alone unless push has a usable port', (t) => {
+    const { path } = writeConfig(t);
+    for (const port of [undefined, '', 0, 51826]) {
+      start({ pushSecret: '', pushPort: port }, path);
+      listeners.get('shutdown')?.();
+      assert.equal(readFileSync(path, 'utf8'), original);
+    }
+    assert.doesNotMatch(messages.join(' '), /Generated push secret/);
+  });
+
+  it('saves only the hash, keeping permissions and leaving no temporary file', (t) => {
+    const { dir, path } = writeConfig(t);
+    chmodSync(path, 0o640);
+    const { ino, mode } = statSync(path);
+    start({ pushSecret: '', pushPort }, path);
+    assertSaved(path);
+    assert.notEqual(statSync(path).ino, ino); // swapped in, not overwritten
+    assert.equal(statSync(path).mode, mode);
+    assert.deepEqual(readdirSync(dir), ['config.json']);
+    assert.equal(messages.filter((m) => m.includes('Generated push secret')).length, 1);
+  });
+
+  it('writes through a symlinked config', (t) => {
+    const { dir, path } = writeConfig(t);
+    const link = join(dir, 'link.json');
+    symlinkSync(path, link);
+    start({ pushSecret: '', pushPort }, link);
+    assert.ok(lstatSync(link).isSymbolicLink());
+    assertSaved(path);
+  });
+
+  it('writes directly when the file cannot be swapped', (t) => {
+    const { dir, path } = writeConfig(t);
+    failing(t, 'renameSync');
+    start({ pushSecret: '', pushPort }, path);
+    assertSaved(path);
+    assert.deepEqual(readdirSync(dir), ['config.json']);
+  });
+
+  it('keeps the old config when the new one cannot be fully written', (t) => {
+    const { dir, path } = writeConfig(t);
+    failing(t, 'fsyncSync');
+    start({ pushSecret: '', pushPort }, path);
+    assert.equal(readFileSync(path, 'utf8'), original);
+    assert.deepEqual(readdirSync(dir), ['config.json']);
+    assert.match(messages.join(' '), /Could not persist/);
+  });
 });
