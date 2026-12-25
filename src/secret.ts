@@ -1,10 +1,12 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 
 import type { API, Logging } from 'homebridge';
 
 const SCRYPT_PREFIX = 'scrypt:';
 const KEYLEN = 32;
+const scryptAsync = promisify<string, Buffer, number, Buffer>(scrypt);
 
 /** Generate a new random push secret (URL-safe, ~192 bits of entropy). */
 export function generateSecret(): string {
@@ -23,8 +25,11 @@ export function isHash(value: string): boolean {
   return value.startsWith(SCRYPT_PREFIX);
 }
 
-/** Constant-time check that the `provided` plaintext matches `storedHash`. */
-export function verifySecret(provided: string, storedHash: string): boolean {
+/**
+ * Constant-time check that the `provided` plaintext matches `storedHash`.
+ * Hashes off the main thread, so Homebridge keeps running meanwhile.
+ */
+export async function verifySecret(provided: string, storedHash: string): Promise<boolean> {
   if (!storedHash.startsWith(SCRYPT_PREFIX)) {
     return false;
   }
@@ -33,13 +38,15 @@ export function verifySecret(provided: string, storedHash: string): boolean {
     return false;
   }
   const expected = Buffer.from(keyHex, 'hex');
-  let actual: Buffer;
+  // A damaged hash can decode to nothing, which would match any secret.
+  if (expected.length !== KEYLEN) {
+    return false;
+  }
   try {
-    actual = scryptSync(provided, Buffer.from(saltHex, 'hex'), expected.length);
+    return timingSafeEqual(expected, await scryptAsync(provided, Buffer.from(saltHex, 'hex'), KEYLEN));
   } catch {
     return false;
   }
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
 /**
