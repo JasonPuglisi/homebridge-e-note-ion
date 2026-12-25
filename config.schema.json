@@ -5,30 +5,27 @@
   "headerDisplay": "Apple Home control for an [e-note-ion](https://github.com/JasonPuglisi/e-note-ion) Vestaboard scheduler. Exposes Quiet and Public toggles on a single Vestaboard device.",
   "schema": {
     "type": "object",
+    "required": ["name", "baseUrl", "schedulerSecret", "stateSecret"],
     "properties": {
       "name": {
         "title": "Name",
         "type": "string",
-        "default": "e-note-ion",
-        "required": true
+        "default": "e-note-ion"
       },
       "baseUrl": {
         "title": "Board URL",
         "type": "string",
-        "required": true,
         "placeholder": "http://e-note-ion.local:8080",
         "description": "Base URL of the e-note-ion webhook listener (no trailing slash)."
       },
       "schedulerSecret": {
         "title": "Scheduler secret",
         "type": "string",
-        "required": true,
         "description": "The 'scheduler' webhook credential, sent as X-Webhook-Secret when toggling."
       },
       "stateSecret": {
         "title": "State secret",
         "type": "string",
-        "required": true,
         "description": "The 'state' webhook credential, used to read current quiet/public state from GET /state."
       },
       "pollInterval": {
