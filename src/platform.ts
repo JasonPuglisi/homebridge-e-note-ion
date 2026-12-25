@@ -61,10 +61,7 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
     this.api.on('didFinishLaunching', () => {
       this.guard('set up the Vestaboard accessory', () => this.setupAccessory());
       this.guard('start polling', () => this.startPolling());
-      this.guard('configure push updates', () => {
-        this.resolvePushSecret();
-        this.startPushServer();
-      });
+      this.guard('configure push updates', () => this.startPushServer());
     });
 
     this.api.on('shutdown', () => {
@@ -132,11 +129,12 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
   /**
    * Resolve the push secret used to authenticate inbound push updates.
    *
-   * Runs regardless of whether push is enabled. If `pushSecret` is blank, a new
-   * secret is generated, its plaintext logged once (copy it into e-note-ion's
-   * [homebridge].secret), and its hash persisted back to config.json. Clear the
-   * field to rotate. An explicit value is used as-is: an existing hash is reused,
-   * any other value is treated as a user-supplied plaintext.
+   * Runs only once push has a usable port, so polling never changes config.json.
+   * If `pushSecret` is blank, a new secret is generated, its plaintext logged once
+   * (copy it into e-note-ion's [homebridge].secret), and its hash persisted back
+   * to config.json. Clear the field to rotate. An explicit value is used as-is:
+   * an existing hash is reused, any other value is treated as a user-supplied
+   * plaintext.
    */
   private resolvePushSecret(): void {
     const configured = String(this.config.pushSecret || '').trim();
@@ -165,6 +163,7 @@ export class ENotEionPlatform implements DynamicPlatformPlugin {
       this.log.error(`"pushPort" ${port} is already used by Homebridge (a bridge or child bridge port); choose another. Push updates are disabled and polling continues.`);
       return;
     }
+    this.resolvePushSecret();
     this.pushServer = new PushServer(
       port,
       (provided) => verifySecret(provided, this.pushSecretHash),

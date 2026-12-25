@@ -1,5 +1,17 @@
 import { randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  chownSync,
+  closeSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { promisify } from 'node:util';
 
 import type { API, Logging } from 'homebridge';
@@ -50,6 +62,40 @@ export async function verifySecret(provided: string, storedHash: string): Promis
 }
 
 /**
+ * Replace a file's content so that stopping partway leaves the old file whole.
+ * Keeps its owner and permissions, and follows a symlink rather than replacing it.
+ */
+function replaceFile(path: string, content: string): void {
+  const target = realpathSync(path);
+  const { mode, uid, gid } = statSync(target);
+  const temp = `${target}.e-note-ion.tmp`;
+  try {
+    rmSync(temp, { force: true });
+    const file = openSync(temp, 'wx', 0o600);
+    try {
+      writeFileSync(file, content);
+      // Reach the disk before the rename, or a power cut could leave an empty file.
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
+  } catch (error) {
+    // Don't write the real file directly here: a full disk would truncate it.
+    rmSync(temp, { force: true });
+    throw error;
+  }
+  try {
+    chownSync(temp, uid, gid);
+    chmodSync(temp, mode & 0o777);
+    renameSync(temp, target);
+  } catch {
+    // Some setups refuse the swap, such as a Docker mount of this one file.
+    rmSync(temp, { force: true });
+    writeFileSync(target, content);
+  }
+}
+
+/**
  * Write `hash` into this platform's `pushSecret` field in config.json so it
  * persists across restarts (and the user can clear the field to rotate).
  *
@@ -67,7 +113,7 @@ export function persistHashToConfig(api: API, platformName: string, hash: string
       return;
     }
     block.pushSecret = hash;
-    writeFileSync(path, `${JSON.stringify(config, null, 4)}\n`);
+    replaceFile(path, `${JSON.stringify(config, null, 4)}\n`);
   } catch {
     log.warn('Could not persist the push secret to config.json. It will regenerate next restart.');
   }
